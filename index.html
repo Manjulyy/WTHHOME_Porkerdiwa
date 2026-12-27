@@ -214,6 +214,8 @@ dialog p{margin:4px 0;color:var(--mut);font-size:14px}
 .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px;justify-content:flex-end}
 .b{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:0 16px;min-height:44px;font-size:15px}
 .b.pri{background:var(--go);border-color:var(--go);color:#fff}
+.inv{margin-top:12px;padding:12px;border-radius:14px;background:var(--foot);display:grid;gap:6px}
+.invr{display:flex;gap:6px}.invr .in{flex:1;font-size:14px}
 #s-res{min-height:1.4em;font-size:14px;margin-top:8px;color:var(--neg)}
 details{margin-top:10px;font-size:14px}summary{cursor:pointer;color:var(--pos);min-height:32px}
 ol{padding-inline-start:20px;margin:6px 0;color:var(--mut)}
@@ -306,6 +308,11 @@ ol{padding-inline-start:20px;margin:6px 0;color:var(--mut)}
     <div class="fld"><label class="t" for="s-pin">PIN ของกลุ่ม</label><input id="s-pin" class="in" type="password" autocomplete="off"></div>
     <div class="fld"><label class="t" for="s-first">ถ้ายังไม่มีรอบเลย ให้เริ่มนับรอบแรกที่เลข</label><input id="s-first" class="in num" type="number" min="1" step="1"></div>
     <div id="s-res"></div>
+    <div class="inv" id="s-inv" hidden>
+      <label class="t" for="s-link">ลิงก์เชิญเพื่อน · ส่งให้เพื่อนแตะครั้งเดียว เครื่องจะเชื่อมให้เอง ไม่ต้องตั้งค่า</label>
+      <div class="invr"><input id="s-link" class="in" readonly><button type="button" class="b pri" id="s-copy">คัดลอก</button><button type="button" class="b" id="s-share" hidden>แชร์</button></div>
+      <p>ลิงก์นี้มี URL และ PIN อยู่ข้างใน ส่งเฉพาะในแชตของกลุ่ม อย่าโพสต์ที่สาธารณะ</p>
+    </div>
     <details>
       <summary>ยังไม่มี URL? วิธีตั้งค่าแบบย่อ</summary>
       <ol>
@@ -379,6 +386,7 @@ if(!cfg.group||cfg.group==='วงของเรา')cfg.group='WTHHOME_Porkerd
 let D={players:[],rows:[]},RL=[],draft=null,view='main',pending=0,armed=null,armT,loaded=false,connState={k:'load'};
 const sel={history:null,week:null,month:null,year:null},CSV={};
 const demo=()=>!cfg.url;
+const inClaude=()=>/claude/i.test([location.hostname,document.referrer,...(location.ancestorOrigins?[...location.ancestorOrigins]:[])].join(' '));
 
 /* ---------- sample data for demo mode ---------- */
 function seed(){
@@ -402,7 +410,7 @@ function seed(){
 /* ---------- data access ---------- */
 async function api(action,body={}){
   if(demo()){
-    const d=ld('demo',null)||seed();let round;
+    const d=ld('demo2',null)||(inClaude()?seed():{players:[],rows:[]});let round;
     if(action==='saveRound'){
       round=Number(body.round)||Math.max((Number(body.first)||1)-1,0,...d.rows.map(r=>r.round))+1;
       d.rows=d.rows.filter(r=>r.round!==round).concat(body.entries.map(e=>({round,date:body.date,time:body.time,...e})));
@@ -410,11 +418,10 @@ async function api(action,body={}){
     }
     if(action==='deleteRound')d.rows=d.rows.filter(r=>r.round!==body.round);
     if(action==='savePlayers')d.players=body.players;
-    sv('demo',d);return{ok:true,round,...d};
+    sv('demo2',d);return{ok:true,round,...d};
   }
   return call(cfg.url,cfg.pin,action,body);
 }
-const inClaude=()=>/claude/i.test([location.hostname,document.referrer,...(location.ancestorOrigins?[...location.ancestorOrigins]:[])].join(' '));
 async function call(url,pin,action,body={}){
   let r;
   try{
@@ -442,14 +449,14 @@ const dayRounds=date=>RL.filter(r=>r.date===date).sort((a,b)=>a.time.localeCompa
 function newDraft(){
   const last=RL[0],on=new Set(last?last.list.map(r=>r.name):D.players.map(p=>p.name)),now=new Date(),e={};
   D.players.forEach(p=>{e[p.name]={on:on.has(p.name),amount:''}});
-  return{round:null,date:ymd(now),time:hm(now),saved:false,dirty:false,e};
+  return{round:null,date:ymd(now),time:hm(now),auto:true,saved:false,dirty:false,e};
 }
 function draftFrom(rd){
   const e={};D.players.forEach(p=>e[p.name]={on:false,amount:''});
   rd.list.forEach(r=>e[r.name]={on:true,amount:String(tot(r))});
-  return{round:rd.round,date:rd.date,time:rd.time,saved:true,dirty:false,e};
+  return{round:rd.round,date:rd.date,time:rd.time,auto:false,saved:true,dirty:false,e};
 }
-const persist=()=>sv('draft',draft);
+const persist=()=>sv('draft2',draft);
 const names=()=>{const a=D.players.map(p=>p.name);Object.keys(draft.e).forEach(n=>{if(!a.includes(n))a.push(n)});return a};
 const touch=()=>{draft.dirty=true;persist();headMain()};
 const draftSum=()=>r2(names().reduce((a,n)=>a+(draft.e[n].on?tot(draft.e[n]):0),0));
@@ -477,7 +484,7 @@ function headMain(){
   if($('r-time').value!==draft.time)$('r-time').value=draft.time;
   const ok=draft.saved&&!draft.dirty,st=$('h-state');
   st.textContent=ok?'บันทึกแล้ว':draft.round?'แก้ไขอยู่ ยังไม่บันทึก':'ยังไม่บันทึก';st.className='st'+(ok?' ok':'');
-  $('h-sub').innerHTML=`เป็นรอบที่ <b>${idx}</b> ของวันนี้`+(count>1?` · วันนี้มีทั้งหมด <b>${count}</b> รอบ`:'');
+  $('h-sub').innerHTML=`เป็นรอบที่ <b>${idx}</b> ของวันนี้`+(count>1?` · วันนี้มีทั้งหมด <b>${count}</b> รอบ`:'')+(draft.auto&&!draft.round?' · <span class="mut">เวลาเดินตามจริงจนกว่าจะบันทึก</span>':'');
   $('b-title').innerHTML=`<span class="lg">ลงยอด </span>รอบ #${no}`;
   labels();
 }
@@ -591,10 +598,10 @@ function renderToday(){
 function banner(){
   const b=$('banner'),k=connState.k;
   if(k==='err'){b.className='banner err';b.hidden=false;b.innerHTML=`<span>เชื่อมต่อไม่ได้: ${esc(connState.m)}</span><button type="button" class="pill" data-retry>ลองใหม่</button><button type="button" class="pill" data-set>ตั้งค่า</button>`}
-  else if(demo()){b.className='banner';b.hidden=false;b.innerHTML=`<span>โหมดทดลอง · ข้อมูลตัวอย่าง เก็บในเครื่องนี้เท่านั้น</span><button type="button" class="pill" data-set>เชื่อม Google Sheet</button>`}
+  else if(demo()){b.className='banner';b.hidden=false;b.innerHTML=inClaude()?`<span>โหมดทดลอง · ข้อมูลตัวอย่าง เก็บในเครื่องนี้เท่านั้น</span><button type="button" class="pill" data-set>เชื่อม Google Sheet</button>`:`<span><b>ยังไม่ได้เชื่อม Google Sheet</b> · กดตั้งค่าแล้วใส่ URL ของ Apps Script กับ PIN ที่ได้จากเจ้าของวง (ทำครั้งเดียว)</span><button type="button" class="btn" data-set>ตั้งค่าตอนนี้</button>`}
   else b.hidden=true;
   const c=$('conn');c.className='conn'+(k==='err'?' err':'');
-  c.textContent=k==='err'?'เชื่อมต่อไม่ได้':k==='load'?'กำลังโหลด…':demo()?'โหมดทดลอง':'เชื่อม Google Sheet แล้ว · อัปเดต '+connState.t+' น.';
+  c.textContent=k==='err'?'เชื่อมต่อไม่ได้':k==='load'?'กำลังโหลด…':demo()?(inClaude()?'โหมดทดลอง':'ยังไม่ได้เชื่อม Google Sheet'):'เชื่อม Google Sheet แล้ว · อัปเดต '+connState.t+' น.';
 }
 
 function renderAll(keepList){
@@ -608,7 +615,22 @@ function renderAll(keepList){
   if(isMain){headMain();if(!keepList)renderPlayers();renderToday()}
   else ({history:renderHistory,week:renderWeek,month:renderMonth,year:renderYear})[view]();
 }
-function route(){const h=location.hash.slice(1);view=VIEWS.some(x=>x.v===h)?h:'main';disarm();renderAll();window.scrollTo({top:0})}
+const b64e=o=>btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const b64d=t=>JSON.parse(decodeURIComponent(escape(atob(t.replace(/-/g,'+').replace(/_/g,'/')))));
+const inviteLink=()=>location.origin+location.pathname+'#join='+b64e({u:cfg.url,p:cfg.pin,g:cfg.group,f:cfg.first});
+function join(){
+  const m=location.hash.match(/^#join=([\w-]+)/);if(!m)return false;
+  try{
+    const o=b64d(m[1]);if(!o.u||urlProblem(o.u))throw 0;
+    const changed=o.u!==cfg.url;
+    cfg={url:o.u,pin:String(o.p??''),group:o.g||cfg.group,first:Math.max(1,parseInt(o.f)||1)};sv('cfg',cfg);
+    if(changed)draft=null;
+    setTimeout(()=>toast('เชื่อม Google Sheet ของวงเรียบร้อย ใช้งานได้เลย'),300);
+  }catch{setTimeout(()=>toast('ลิงก์เชิญไม่ถูกต้อง ขอลิงก์ใหม่จากเจ้าของวง'),300)}
+  history.replaceState(null,'',location.pathname+location.search);
+  return true;
+}
+function route(){if(join()){view='main';refresh();return}const h=location.hash.slice(1);view=VIEWS.some(x=>x.v===h)?h:'main';disarm();renderAll();window.scrollTo({top:0})}
 addEventListener('hashchange',route);
 
 /* ---------- toast ---------- */
@@ -657,8 +679,18 @@ async function savePlayers(msg,undo){
 }
 $('all-on').onclick=()=>{names().forEach(n=>{const x=draft.e[n];if(!x.on)Object.assign(x,{on:true,amount:''})});touch();renderPlayers()};
 $('all-off').onclick=()=>{names().forEach(n=>Object.assign(draft.e[n],{on:false,amount:''}));touch();renderPlayers()};
-$('r-date').addEventListener('change',e=>{if(!e.target.value)return;draft.date=e.target.value;touch();renderToday()});
-$('r-time').addEventListener('change',e=>{if(!e.target.value)return;draft.time=e.target.value;touch()});
+$('r-date').addEventListener('change',e=>{if(!e.target.value)return;draft.date=e.target.value;draft.auto=false;touch();renderToday()});
+$('r-time').addEventListener('change',e=>{if(!e.target.value)return;draft.time=e.target.value;draft.auto=false;touch()});
+// รอบใหม่ที่ยังไม่บันทึก: วันเวลาเดินตามนาฬิกาจริง จนกว่าจะบันทึกหรือแก้เอง
+function tick(){
+  if(!draft||!draft.auto||draft.round)return;
+  const a=document.activeElement;if(a===$('r-date')||a===$('r-time'))return;
+  const now=new Date(),d=ymd(now),t=hm(now);if(d===draft.date&&t===draft.time)return;
+  const day=d!==draft.date;draft.date=d;draft.time=t;persist();
+  if(view==='main'){headMain();if(day)renderToday()}
+}
+setInterval(tick,10000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick()});
 $('add').addEventListener('submit',e=>{
   e.preventDefault();const n=$('a-name').value.trim();
   if(!n){$('a-name').focus();return}
@@ -673,11 +705,11 @@ $('save').onclick=async()=>{
   if(bad){toast(`ยอดของ ${bad} อ่านไม่ออก ใส่เป็นตัวเลข เช่น 250 หรือ -100`);$('pl').querySelector(`[data-n="${CSS.escape(bad)}"] .cell`)?.focus();return}
   if(draft.saved&&!draft.dirty){toast(`รอบ #${draft.round} บันทึกไว้แล้ว`);return}
   if(draftSum()!==0&&armed!=='save'){arm('save');labels();return}
-  disarm();
+  disarm();tick();
   const body={round:draft.round,date:draft.date,time:draft.time,first:cfg.first,
     entries:ns.map(n=>({name:n,amount:tot(draft.e[n])}))};
   $('save').disabled=true;$('save').textContent='กำลังบันทึก…';pending++;
-  try{const j=await api('saveRound',body);setData(j);draft.round=Number(j.round);draft.saved=true;draft.dirty=false;persist();renderAll(true);toast(`บันทึกรอบ #${draft.round} แล้ว`)}
+  try{const j=await api('saveRound',body);setData(j);draft.round=Number(j.round);draft.auto=false;draft.saved=true;draft.dirty=false;persist();renderAll(true);toast(`บันทึกรอบ #${draft.round} แล้ว`)}
   catch(err){toast('บันทึกไม่สำเร็จ: '+err.message)}
   finally{pending--;$('save').disabled=false;labels()}
 };
@@ -724,9 +756,13 @@ async function shot(el,v){
 
 /* ---------- settings ---------- */
 const dlg=$('dlg');
-function openSet(){$('s-group').value=cfg.group;$('s-url').value=cfg.url;$('s-pin').value=cfg.pin;$('s-first').value=cfg.first;$('s-res').textContent='';$('s-reset').hidden=!demo();dlg.showModal()}
+function openSet(){$('s-group').value=cfg.group;$('s-url').value=cfg.url;$('s-pin').value=cfg.pin;$('s-first').value=cfg.first;$('s-res').textContent='';
+  $('s-inv').hidden=!cfg.url||inClaude();if(cfg.url)$('s-link').value=inviteLink();$('s-share').hidden=!navigator.share;$('s-reset').hidden=!demo()||!inClaude();dlg.showModal()}
 document.addEventListener('click',e=>{if(e.target.closest('[data-set]'))openSet();if(e.target.closest('[data-retry]'))refresh()});
 $('s-close').onclick=()=>dlg.close();
+$('s-copy').onclick=async()=>{const i=$('s-link');try{await navigator.clipboard.writeText(i.value);toast('คัดลอกลิงก์เชิญแล้ว ส่งในแชตกลุ่มได้เลย')}catch{i.focus();i.select();toast('กดค้างที่ลิงก์แล้วเลือกคัดลอก')}};
+$('s-share').onclick=async()=>{try{await navigator.share({title:cfg.group,text:'ลิงก์เข้าแอปลงยอดของวง '+cfg.group,url:$('s-link').value})}catch{}};
+$('s-link').addEventListener('focus',e=>e.target.select());
 const urlProblem=u=>{
   if(!u)return '';
   if(/docs\.google\.com\/spreadsheets/.test(u))return 'นี่คือลิงก์ของ Google Sheet ยังใช้ไม่ได้ ต้องใช้ URL ของ Apps Script ที่ได้ตอนกด Deploy → Web app (ขึ้นต้นด้วย https://script.google.com/macros/s/ และลงท้ายด้วย /exec)';
@@ -743,7 +779,7 @@ $('s-test').onclick=async()=>{
   try{const j=await call(url,$('s-pin').value,'list');res.textContent=`เชื่อมต่อได้ · มีผู้เล่น ${j.players.length} คน และบันทึกไว้ ${new Set(j.rows.map(r=>r.round)).size} รอบ`}
   catch(err){res.textContent='ไม่ผ่าน: '+err.message}
 };
-$('s-reset').onclick=()=>{sv('demo',{players:[],rows:[]});draft=null;dlg.close();refresh();toast('ล้างข้อมูลทดลองแล้ว')};
+$('s-reset').onclick=()=>{sv('demo2',{players:[],rows:[]});draft=null;dlg.close();refresh();toast('ล้างข้อมูลทดลองแล้ว')};
 $('s-form').addEventListener('submit',e=>{
   e.preventDefault();const url=$('s-url').value.trim(),changed=url!==cfg.url;
   if(urlProblem(url)){$('s-res').textContent=urlProblem(url);$('s-url').focus();return}
@@ -763,11 +799,13 @@ async function refresh(manual){
   renderAll(view==='main'&&$('pl').contains(document.activeElement));
 }
 function start(d){
-  draft=d&&d.draft&&d.draft.e?d.draft:ld('draft',null);
+  join();
+  draft=d&&d.draft&&d.draft.e?d.draft:ld('draft2',null);
   if(draft&&!draft.e)draft=null;
+  if(draft&&draft.auto===undefined)draft.auto=!draft.round;
   if(draft)for(const n in draft.e){const x=draft.e[n];if(x.amount==null)draft.e[n]={on:!!x.on,amount:x.on&&tot(x)?String(tot(x)):''}}
   const h=location.hash.slice(1);view=VIEWS.some(x=>x.v===h)?h:'main';
-  renderAll();refresh();
+  tick();renderAll();refresh();
 }
 window.claude?.hot?.snapshot(()=>({draft}));
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
